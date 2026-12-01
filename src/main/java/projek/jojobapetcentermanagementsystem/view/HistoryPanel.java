@@ -51,9 +51,16 @@ public class HistoryPanel extends javax.swing.JPanel implements Refreshable {
      */
     public HistoryPanel() {
         initComponents();
+        splitPane.setMinimumSize(new java.awt.Dimension(0, 160));
+        totalLabel.setFont(totalLabel.getFont().deriveFont(java.awt.Font.BOLD, 13f));
+        panelFooter.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 8, 4, 8));
         transactionTable.setModel(transactionModel);
         itemTable.setModel(itemModel);
         refresh();
+    }
+
+    private void warn(String msg) {
+        JOptionPane.showMessageDialog(this, msg, "Peringatan", JOptionPane.WARNING_MESSAGE);
     }
 
     private void cariButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cariButtonActionPerformed
@@ -87,17 +94,11 @@ public class HistoryPanel extends javax.swing.JPanel implements Refreshable {
             from = parseDate(fromField.getText());
             to = parseDate(toField.getText());
         } catch (DateTimeParseException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Format tanggal harus yyyy-MM-dd.",
-                    "Tanggal tidak valid",
-                    JOptionPane.WARNING_MESSAGE);
+            warn("Format tanggal harus yyyy-MM-dd.");
             return;
         }
         if (from != null && to != null && from.isAfter(to)) {
-            JOptionPane.showMessageDialog(this,
-                    "Tanggal 'Dari' tidak boleh setelah tanggal 'Sampai'.",
-                    "Rentang tidak valid",
-                    JOptionPane.WARNING_MESSAGE);
+            warn("Tanggal 'Dari' tidak boleh setelah tanggal 'Sampai'.");
             return;
         }
 
@@ -106,7 +107,7 @@ public class HistoryPanel extends javax.swing.JPanel implements Refreshable {
         for (TransactionModel transaction : currentTransactions) {
             transactionModel.addRow(new Object[] {
                     transaction.getId(),
-                    DATE_FORMAT.format(transaction.getDate()),
+                    transaction.getDate() != null ? DATE_FORMAT.format(transaction.getDate()) : "-",
                     transaction.getCustomerName(),
                     transaction.getPetName(),
                     CURRENCY.format(transaction.getTotal())});
@@ -172,7 +173,6 @@ public class HistoryPanel extends javax.swing.JPanel implements Refreshable {
         panelFooter = new javax.swing.JPanel();
         totalLabel = new javax.swing.JLabel();
 
-        setPreferredSize(new java.awt.Dimension(800, 600));
         setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         panelFilter.setBorder(javax.swing.BorderFactory.createTitledBorder("Filter periode"));
@@ -258,7 +258,7 @@ public class HistoryPanel extends javax.swing.JPanel implements Refreshable {
             layout.createSequentialGroup()
             .addComponent(panelFilter, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
             .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-            .addComponent(splitPane, javax.swing.GroupLayout.DEFAULT_SIZE, 430, Short.MAX_VALUE)
+            .addComponent(splitPane, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
             .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
             .addComponent(panelFooter, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
         );

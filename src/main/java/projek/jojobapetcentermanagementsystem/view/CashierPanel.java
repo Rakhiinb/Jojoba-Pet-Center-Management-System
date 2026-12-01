@@ -105,6 +105,18 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
         });
     }
 
+    private void info(String msg) {
+        JOptionPane.showMessageDialog(this, msg, "Informasi", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void warn(String msg) {
+        JOptionPane.showMessageDialog(this, msg, "Peringatan", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void error(String msg) {
+        JOptionPane.showMessageDialog(this, msg, "Gagal", JOptionPane.ERROR_MESSAGE);
+    }
+
     /** Memuat ulang dropdown; keranjang sengaja dipertahankan. */
     @Override
     public void refresh() {
@@ -179,16 +191,27 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
     /** Menambah item ke keranjang setelah memeriksa stok produk. */
     private void addToCart() {
         if (!(cmbItem.getSelectedItem() instanceof Billable item)) {
-            JOptionPane.showMessageDialog(this, "Pilih item terlebih dahulu.",
-                    "Kasir", JOptionPane.WARNING_MESSAGE);
+            warn("Pilih item terlebih dahulu.");
             return;
         }
         int quantity = (Integer) spnQuantity.getValue();
-        if (item instanceof Product product && quantity > product.getStock()) {
-            JOptionPane.showMessageDialog(this,
-                    "Stok tidak cukup. Tersedia: " + product.getStock(),
-                    "Kasir", JOptionPane.WARNING_MESSAGE);
+        if (quantity < 1 || quantity > 999) {
+            warn("Jumlah harus antara 1 dan 999.");
             return;
+        }
+        if (item instanceof Product product) {
+            int quantityInCart = 0;
+            for (TransactionItem existing : current.getItems()) {
+                if ("PRODUCT".equalsIgnoreCase(existing.getItemType())
+                        && existing.getItemId() == item.getItemId()) {
+                    quantityInCart += existing.getQuantity();
+                }
+            }
+            int remainingStock = product.getStock() - quantityInCart;
+            if (quantity > remainingStock) {
+                warn("Stok tidak cukup. Tersisa " + remainingStock + " untuk produk ini.");
+                return;
+            }
         }
         current.addItem(item, quantity);
         renderCart();
@@ -198,8 +221,7 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
     private void removeFromCart() {
         int row = tblCart.getSelectedRow();
         if (row < 0) {
-            JOptionPane.showMessageDialog(this, "Pilih baris yang akan dihapus.",
-                    "Kasir", JOptionPane.WARNING_MESSAGE);
+            warn("Pilih baris yang akan dihapus.");
             return;
         }
         current.removeItem(row);
@@ -209,8 +231,7 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
     /** Menyimpan transaksi; stok produk dikurangi di dalam satu transaksi DB. */
     private void saveTransaction() {
         if (current.getItems().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Keranjang masih kosong.",
-                    "Kasir", JOptionPane.WARNING_MESSAGE);
+            warn("Keranjang masih kosong.");
             return;
         }
         Customer customer = (Customer) cmbCustomer.getSelectedItem();
@@ -218,17 +239,28 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
         current.setCustomerId(customer == null ? null : customer.getId());
         current.setPetId(pet == null ? null : pet.getId());
         String notes = txtNotes.getText().trim();
+        if (notes.length() > 255) {
+            warn("Catatan maksimal 255 karakter.");
+            return;
+        }
         current.setNotes(notes.isEmpty() ? null : notes);
         current.calculateTotal();
 
-        if (!transactionRepo.save(current)) {
-            JOptionPane.showMessageDialog(this, "Transaksi gagal disimpan. Periksa stok dan koneksi database.",
-                    "Kasir", JOptionPane.ERROR_MESSAGE);
+        final TransactionRepository.SaveResult result;
+        try {
+            result = transactionRepo.saveDetailed(current);
+        } catch (RuntimeException e) {
+            e.printStackTrace();
+            error("Transaksi gagal disimpan: " + e.getMessage());
             return;
         }
-        JOptionPane.showMessageDialog(this,
-                "Transaksi tersimpan. Total " + RUPIAH.format(current.getTotal()),
-                "Kasir", JOptionPane.INFORMATION_MESSAGE);
+        if (!result.success()) {
+            String detail = (result.error() == null || result.error().isBlank())
+                    ? "Periksa koneksi database." : result.error();
+            error("Transaksi gagal disimpan: " + detail);
+            return;
+        }
+        info("Transaksi tersimpan. Total " + RUPIAH.format(current.getTotal()));
         resetCart();
         refresh();
     }
@@ -272,7 +304,6 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
         cmbPet = new javax.swing.JComboBox<>();
         lblItemType = new javax.swing.JLabel();
         cmbItemType = new javax.swing.JComboBox<>();
-        cmbItemType.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] {"Produk", "Layanan"}));
         lblItem = new javax.swing.JLabel();
         cmbItem = new javax.swing.JComboBox<>();
         lblQuantity = new javax.swing.JLabel();
@@ -290,7 +321,6 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
         btnReset = new javax.swing.JButton();
         lblTotal = new javax.swing.JLabel();
 
-        setPreferredSize(new java.awt.Dimension(800, 600));
         setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
         panelForm.setBorder(javax.swing.BorderFactory.createTitledBorder("Data Transaksi"));
@@ -303,6 +333,7 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
 
         lblItemType.setText("Jenis Item");
 
+        cmbItemType.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Produk", "Layanan" }));
         cmbItemType.addActionListener(this::cmbItemTypeActionPerformed);
 
         lblItem.setText("Item");
@@ -316,8 +347,8 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
         lblNotes.setText("Catatan");
 
         txtNotes.setColumns(20);
-        txtNotes.setRows(2);
         txtNotes.setLineWrap(true);
+        txtNotes.setRows(2);
         txtNotes.setWrapStyleWord(true);
         scrollPaneNotes.setViewportView(txtNotes);
 
@@ -336,15 +367,15 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
                     .addComponent(lblNotes))
                 .addGap(18, 18, 18)
                 .addGroup(panelFormLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(cmbCustomer, 0, 180, Short.MAX_VALUE)
-                    .addComponent(cmbPet, 0, 180, Short.MAX_VALUE)
-                    .addComponent(cmbItemType, 0, 180, Short.MAX_VALUE)
-                    .addComponent(cmbItem, 0, 180, Short.MAX_VALUE)
+                    .addComponent(cmbCustomer, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(cmbPet, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(cmbItemType, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(cmbItem, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addGroup(panelFormLayout.createSequentialGroup()
                         .addComponent(spnQuantity, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(18, 18, 18)
-                        .addComponent(lblStock))
-                    .addComponent(scrollPaneNotes, javax.swing.GroupLayout.DEFAULT_SIZE, 180, Short.MAX_VALUE))
+                        .addComponent(lblStock, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addComponent(scrollPaneNotes))
                 .addContainerGap())
         );
         panelFormLayout.setVerticalGroup(
@@ -367,14 +398,14 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
                     .addComponent(lblItem)
                     .addComponent(cmbItem, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(panelFormLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.CENTER)
+                .addGroup(panelFormLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(lblQuantity)
                     .addComponent(spnQuantity, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(lblStock))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(panelFormLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(lblNotes)
-                    .addComponent(scrollPaneNotes, javax.swing.GroupLayout.DEFAULT_SIZE, 56, Short.MAX_VALUE))
+                    .addComponent(scrollPaneNotes, javax.swing.GroupLayout.PREFERRED_SIZE, 56, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addContainerGap())
         );
 
@@ -405,7 +436,7 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
                 .addComponent(btnSave)
                 .addGap(6, 6, 6)
                 .addComponent(btnReset)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGap(0, 0, Short.MAX_VALUE)
                 .addComponent(lblTotal)
                 .addContainerGap())
         );
@@ -419,7 +450,7 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
                     .addComponent(btnSave)
                     .addComponent(btnReset)
                     .addComponent(lblTotal))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(14, Short.MAX_VALUE))
         );
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
@@ -431,12 +462,13 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
             .addComponent(panelActions, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
-            layout.createSequentialGroup()
-            .addComponent(panelForm, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-            .addComponent(scrollPaneCart, javax.swing.GroupLayout.DEFAULT_SIZE, 330, Short.MAX_VALUE)
-            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-            .addComponent(panelActions, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addComponent(panelForm, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(6, 6, 6)
+                .addComponent(scrollPaneCart, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGap(6, 6, 6)
+                .addComponent(panelActions, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -445,10 +477,10 @@ public class CashierPanel extends javax.swing.JPanel implements Refreshable {
     private javax.swing.JButton btnRemove;
     private javax.swing.JButton btnReset;
     private javax.swing.JButton btnSave;
-    private javax.swing.JComboBox cmbCustomer;
-    private javax.swing.JComboBox cmbItem;
+    private javax.swing.JComboBox<Customer> cmbCustomer;
+    private javax.swing.JComboBox<Billable> cmbItem;
     private javax.swing.JComboBox<String> cmbItemType;
-    private javax.swing.JComboBox cmbPet;
+    private javax.swing.JComboBox<Pet> cmbPet;
     private javax.swing.JLabel lblCustomer;
     private javax.swing.JLabel lblItem;
     private javax.swing.JLabel lblItemType;

@@ -11,7 +11,7 @@ public class TransactionModel {
     private final String petName;
     private final double total;
 
-    /** Nama customer/hewan memakai default bila null: Umum / "-". */
+    /** Nama customer/hewan memakai default bila null: Umum / "-". Tanggal juga boleh null. */
     public TransactionModel(int id, LocalDateTime date, String customerName, String petName, double total) {
         this.id = id;
         this.date = date;
@@ -42,6 +42,6 @@ public class TransactionModel {
 
     @Override
     public String toString() {
-        return date + " - " + customerName + " - " + total;
+        return (date != null ? date.toString() : "-") + " - " + customerName + " - " + total;
     }
 }

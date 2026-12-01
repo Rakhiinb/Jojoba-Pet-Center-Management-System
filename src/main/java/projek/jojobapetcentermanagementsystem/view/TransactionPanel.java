@@ -39,8 +39,6 @@ public class TransactionPanel extends javax.swing.JPanel implements Refreshable 
         historyPanel = new projek.jojobapetcentermanagementsystem.view.HistoryPanel();
         cashierPanel = new projek.jojobapetcentermanagementsystem.view.CashierPanel();
 
-        setPreferredSize(new java.awt.Dimension(800, 600));
-
         tabs.addTab("Riwayat", historyPanel);
         tabs.addTab("Kasir", cashierPanel);
 
@@ -48,11 +46,11 @@ public class TransactionPanel extends javax.swing.JPanel implements Refreshable 
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(tabs, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 800, Short.MAX_VALUE)
+            .addComponent(tabs, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(tabs, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 600, Short.MAX_VALUE)
+            .addComponent(tabs, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 

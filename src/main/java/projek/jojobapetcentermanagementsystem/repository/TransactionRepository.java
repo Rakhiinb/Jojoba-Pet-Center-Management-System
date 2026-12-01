@@ -15,26 +15,55 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Akses database transaksi: simpan atomik dan query riwayat. */
+/** Semua SQL untuk transaksi. Kontrak boolean/List dipertahankan seperti repository lain. */
 public class TransactionRepository {
+
+    private static final String INSERT_TRANSACTION =
+            "INSERT INTO transactions (customer_id, pet_id, transaction_date, notes, total) VALUES (?, ?, ?, ?, ?)";
+    private static final String INSERT_ITEM =
+            "INSERT INTO transaction_items "
+            + "(transaction_id, item_type, product_id, service_id, description, unit_price, quantity, subtotal) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String REDUCE_STOCK =
+            "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?";
+    private static final String SELECT_HISTORY =
+            "SELECT t.id, t.transaction_date, COALESCE(c.name, 'Umum') AS customer_name, "
+            + "COALESCE(p.name, '-') AS pet_name, t.total "
+            + "FROM transactions t "
+            + "LEFT JOIN customers c ON t.customer_id = c.id "
+            + "LEFT JOIN pets p ON t.pet_id = p.id "
+            + "WHERE t.transaction_date >= ? AND t.transaction_date < ? "
+            + "ORDER BY t.transaction_date DESC, t.id DESC";
+    private static final String SELECT_ITEMS =
+            "SELECT id, item_type, product_id, service_id, description, unit_price, quantity "
+            + "FROM transaction_items WHERE transaction_id = ? ORDER BY id";
+
+    /** Hasil simpan beserta alasan kegagalan yang bisa ditampilkan ke user. */
+    public record SaveResult(boolean success, String error) {
+        public static SaveResult ok() {
+            return new SaveResult(true, null);
+        }
+
+        public static SaveResult fail(String message) {
+            return new SaveResult(false, message);
+        }
+    }
+
+    /** Kontrak lama tetap boolean; panel memakai saveDetailed() untuk pesan error. */
+    public boolean save(Transaction transaction) {
+        return saveDetailed(transaction).success();
+    }
 
     /**
      * Menyimpan header, item, dan potongan stok dalam satu transaksi database.
      * Semua perubahan di-rollback bila ada item gagal, misalnya stok tidak cukup.
      */
-    public boolean save(Transaction transaction) {
-        String transactionSql = "INSERT INTO transactions (customer_id, pet_id, transaction_date, notes, total) "
-                + "VALUES (?, ?, ?, ?, ?)";
-        String itemSql = "INSERT INTO transaction_items "
-                + "(transaction_id, item_type, product_id, service_id, description, unit_price, quantity, subtotal) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        String stockSql = "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?";
-
+    public SaveResult saveDetailed(Transaction transaction) {
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
             try {
                 int transactionId;
-                try (PreparedStatement ps = conn.prepareStatement(transactionSql, Statement.RETURN_GENERATED_KEYS)) {
+                try (PreparedStatement ps = conn.prepareStatement(INSERT_TRANSACTION, Statement.RETURN_GENERATED_KEYS)) {
                     setNullableInt(ps, 1, transaction.getCustomerId());
                     setNullableInt(ps, 2, transaction.getPetId());
                     LocalDateTime date = (transaction.getDate() != null)
@@ -43,7 +72,9 @@ public class TransactionRepository {
                     ps.setTimestamp(3, Timestamp.valueOf(date));
                     ps.setString(4, transaction.getNotes());
                     ps.setDouble(5, transaction.calculateTotal());
-                    ps.executeUpdate();
+                    if (ps.executeUpdate() != 1) {
+                        throw new SQLException("Header transaksi tidak tersimpan");
+                    }
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         if (!keys.next()) {
                             throw new SQLException("Gagal mendapatkan id transaksi");
@@ -55,7 +86,7 @@ public class TransactionRepository {
                 if (transaction.getItems() != null) {
                     for (TransactionItem item : transaction.getItems()) {
                         boolean isProduct = "PRODUCT".equalsIgnoreCase(item.getItemType());
-                        try (PreparedStatement ps = conn.prepareStatement(itemSql)) {
+                        try (PreparedStatement ps = conn.prepareStatement(INSERT_ITEM)) {
                             ps.setInt(1, transactionId);
                             ps.setString(2, item.getItemType());
                             if (isProduct) {
@@ -69,10 +100,12 @@ public class TransactionRepository {
                             ps.setDouble(6, item.getUnitPrice());
                             ps.setInt(7, item.getQuantity());
                             ps.setDouble(8, item.getSubtotal());
-                            ps.executeUpdate();
+                            if (ps.executeUpdate() != 1) {
+                                throw new SQLException("Item transaksi tidak tersimpan: " + item.getDescription());
+                            }
                         }
                         if (isProduct) {
-                            try (PreparedStatement ps = conn.prepareStatement(stockSql)) {
+                            try (PreparedStatement ps = conn.prepareStatement(REDUCE_STOCK)) {
                                 ps.setInt(1, item.getQuantity());
                                 ps.setInt(2, item.getItemId());
                                 ps.setInt(3, item.getQuantity());
@@ -86,43 +119,35 @@ public class TransactionRepository {
 
                 conn.commit();
                 transaction.setId(transactionId);
-                return true;
+                return SaveResult.ok();
             } catch (SQLException e) {
-                try {
-                    conn.rollback();
-                } catch (SQLException rollbackError) {
-                    rollbackError.printStackTrace();
-                }
+                rollbackQuietly(conn);
                 e.printStackTrace();
-                return false;
+                return SaveResult.fail(describe(e));
             }
         } catch (SQLException e) {
             e.printStackTrace();
-            return false;
+            return SaveResult.fail("Gagal membuka koneksi database: " + describe(e));
         }
     }
 
     /** Riwayat transaksi dalam rentang tanggal; batas kosong memakai default. */
     public List<TransactionModel> findByDateRange(LocalDate from, LocalDate to) {
         List<TransactionModel> result = new ArrayList<>();
-        String sql = "SELECT t.id, t.transaction_date, COALESCE(c.name, 'Umum') AS customer_name, "
-                + "COALESCE(p.name, '-') AS pet_name, t.total "
-                + "FROM transactions t "
-                + "LEFT JOIN customers c ON t.customer_id = c.id "
-                + "LEFT JOIN pets p ON t.pet_id = p.id "
-                + "WHERE t.transaction_date >= ? AND t.transaction_date < ? "
-                + "ORDER BY t.transaction_date DESC, t.id DESC";
         LocalDate start = (from != null) ? from : LocalDate.of(1900, 1, 1);
         LocalDate endExclusive = (to != null ? to : LocalDate.now()).plusDays(1);
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(SELECT_HISTORY)) {
             ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
             ps.setTimestamp(2, Timestamp.valueOf(endExclusive.atStartOfDay()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    int id = rs.getInt("id");
+                    Timestamp timestamp = rs.getTimestamp("transaction_date");
+                    LocalDateTime date = (timestamp != null) ? timestamp.toLocalDateTime() : null;
                     result.add(new TransactionModel(
-                            rs.getInt("id"),
-                            rs.getTimestamp("transaction_date").toLocalDateTime(),
+                            id,
+                            date,
                             rs.getString("customer_name"),
                             rs.getString("pet_name"),
                             rs.getDouble("total")));
@@ -137,10 +162,8 @@ public class TransactionRepository {
     /** Item-item milik satu transaksi, diurutkan berdasarkan id. */
     public List<TransactionItem> findItems(int transactionId) {
         List<TransactionItem> result = new ArrayList<>();
-        String sql = "SELECT id, item_type, product_id, service_id, description, unit_price, quantity "
-                + "FROM transaction_items WHERE transaction_id = ? ORDER BY id";
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(SELECT_ITEMS)) {
             ps.setInt(1, transactionId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -171,5 +194,22 @@ public class TransactionRepository {
         } else {
             ps.setInt(index, value);
         }
+    }
+
+    private static void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static String describe(SQLException e) {
+        String message = e.getMessage();
+        if (message == null || message.isBlank()) {
+            return e.getClass().getSimpleName();
+        }
+        String state = e.getSQLState();
+        return (state == null || state.isBlank()) ? message : message + " [SQLState " + state + "]";
     }
 }
