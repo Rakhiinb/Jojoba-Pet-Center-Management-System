@@ -173,7 +173,7 @@ public class ServicePanel extends javax.swing.JPanel implements Refreshable {
         btnClearService.setText("Reset");
         btnClearService.addActionListener(this::btnClearServiceActionPerformed);
 
-        cmbServiceUnit.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Item 1", "Item 2", "Item 3", "Item 4" }));
+        cmbServiceUnit.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Kali", "Hari" }));
         cmbServiceUnit.setName("Kali, Hari"); // NOI18N
 
         javax.swing.GroupLayout panelFormServiceLayout = new javax.swing.GroupLayout(panelFormService);
