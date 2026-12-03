@@ -552,11 +552,21 @@ public class CustomerPetPanel extends javax.swing.JPanel implements Refreshable 
     // ---------------------------------------------------------------------
     // PEMBACA FORM
     // ---------------------------------------------------------------------
+    private static final java.util.regex.Pattern PHONE_PATTERN =
+        java.util.regex.Pattern.compile("^(\\+62|62|0)[0-9]{8,13}$");
+
     private Customer readCustomerForm() {
         String name = txtCustName.getText().trim();
-        String phone = txtCustPhone.getText().trim();
+        // buang spasi dan strip, jadi "0812-3456 7890" tetap valid
+        String phone = txtCustPhone.getText().trim().replaceAll("[\\s-]", "");
+
         if (name.isEmpty() || phone.isEmpty()) {
             warn("Nama dan telepon customer wajib diisi.");
+            return null;
+        }
+        if (!PHONE_PATTERN.matcher(phone).matches()) {
+            warn("Nomor telepon tidak valid. Gunakan angka saja (contoh: 081234567890 atau +6281234567890).");
+            txtCustPhone.requestFocus();
             return null;
         }
         Customer c = new Customer();
